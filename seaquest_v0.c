@@ -43,6 +43,7 @@ typedef struct Sub {
 	int dir_x;
 	int dir_y;
 	float oxygen;
+	int right;
 	ALLEGRO_COLOR color;
 } Sub;
 
@@ -62,6 +63,27 @@ typedef struct Diver {
 	ALLEGRO_COLOR color;
 } Diver;
 
+typedef struct Shot{
+
+	float x, y;
+	int dir_x;
+	float vel;
+	int ativo;
+	ALLEGRO_COLOR color;
+
+} Shot;
+
+typedef struct Explossion{
+
+	float x, y;
+	int ativo;
+	double tempo;
+
+
+} Explossion;
+
+
+
 
 /* Frequencia de atualizacao do jogo, em quadros por segundo.
  * As velocidades das estruturas sao medidas em pixels por quadro. */
@@ -72,21 +94,29 @@ const float FPS = 100;
  * nao e utilizado para alternar a velocidade ao mergulhar. */
 const int SCREEN_W = 960;
 const int SCREEN_H = 540;
-const int SUB_HEIGHT = 20;
+const int SUB_HEIGHT = 25;
 const int SUB_WIDTH = 80;
 const int SUB_VEL_ABOVE = 5;
 const int SUB_VEL_SEA = 1;
 
 /* Constantes reservadas para a implementacao dos objetos e do oxigenio.
  * O programa inicial cria somente um Diver, sem utilizar NUM_DIVERS. */
-#define NUM_DIVERS 12
-const int DIVER_WIDTH = 20;
-const int DIVER_HEIGHT = 15;
+#define NUM_DIVERS 23
+const int DIVER_WIDTH = 30;
+const int DIVER_HEIGHT = 20;
 const int MAX_OXYGEN = 12;
 
 /* Dimensoes previstas para inimigos; nao utilizadas nesta versao. */
 const int FOE_WIDTH = 32;
 const int FOE_HEIGTH = 14;
+
+/*Dimensões do tiro*/
+const int SHOT_WIDTH = 32;
+const int SHOT_HEIGHT = 14;
+
+
+
+
 
 /* Altura da faixa superior da tela e pontuacao corrente.
  * SCORE permanece em zero, pois ainda nao ha sistema de resgate. */
@@ -99,8 +129,16 @@ int SCORE = 0;
 ALLEGRO_COLOR SEA_COLOR;
 ALLEGRO_COLOR SKY_COLOR;
 ALLEGRO_FONT *size_32;
+ALLEGRO_FONT *size_64;
 float MAX_DIST_COLLISION_DIVER;
 float MAX_DIST_COLLISION_FOE;
+ALLEGRO_BITMAP *background;
+ALLEGRO_BITMAP *sub_img;
+ALLEGRO_BITMAP *mergulhador;
+ALLEGRO_BITMAP *torpedo;
+ALLEGRO_BITMAP *explossion;
+
+Explossion ex;
 
 /**
  * @brief Inicializa o nivel da superficie, as cores e a fonte global.
@@ -113,7 +151,14 @@ void initGlobalVars() {
 	SEA_LEVEL = SCREEN_H/6;
 	SEA_COLOR = al_map_rgb(0,0,155);
 	SKY_COLOR = al_map_rgb(10,10,10);
-	size_32 = al_load_font("arial.ttf", 32, 1);   
+	size_32 = al_load_font("arial.ttf", 32, 1); 
+	size_64 = al_load_font("arial.ttf", 64, 2);
+	background = al_load_bitmap("background.png"); 
+	sub_img = al_load_bitmap("sub.png");
+	mergulhador = al_load_bitmap("diver.png");
+	torpedo = al_load_bitmap("torpedo.png");
+	explossion = al_load_bitmap("explossion.png");
+	Explossion ex = {0,0,0,0.0};
 }
 
 
@@ -124,7 +169,7 @@ void drawOxygen(Sub sub){
 	float x2 = 780;
 	float y2 = 50;
 
-	float dif = x1-2 - x2+2;
+	float dif = x1 - x2;
 	float tx_oxygen = sub.oxygen/MAX_OXYGEN;
 	ALLEGRO_COLOR ox_color;
 
@@ -141,8 +186,8 @@ void drawOxygen(Sub sub){
 
 
 	al_draw_rectangle(x1, y1, x2, y2, al_map_rgb(0, 0 ,0), 3);
-    al_draw_filled_rectangle(x1-2, y1+2, x2+2, y2-2, al_map_rgb(40,40,40));
-    al_draw_filled_rectangle(x1-2, y1+2, x1- dif * tx_oxygen, 48, ox_color);
+    al_draw_filled_rectangle(x1, y1, x2, y2, al_map_rgb(40,40,40));
+    al_draw_filled_rectangle(x1-2, y1+2, x1-1 - dif * tx_oxygen, 48, ox_color);
 
 }
 
@@ -157,15 +202,13 @@ void drawOxygen(Sub sub){
  */
 void drawScenario(Sub sub) {
 
-   al_clear_to_color(SEA_COLOR);   
-   
-   al_draw_filled_rectangle(0, 0, SCREEN_W, SEA_LEVEL, al_map_rgb(70,70,70)); 
+   al_draw_bitmap(background, 0, 0, 0);
 
-   char text_score[4];
-   sprintf(text_score, "%d", SCORE);
-   al_draw_text(size_32, al_map_rgb(0, 200, 0), 10, 10, 0, text_score); 
+   char text_score[16];
+   sprintf(text_score, "SCORE: %d", SCORE);
+   al_draw_text(size_32, al_map_rgb(0, 0, 0), 10, 10, 0, text_score); 
    
-   int dif = SCREEN_W - 22 - 782;
+   
 
    drawOxygen(sub);
 
@@ -219,7 +262,7 @@ void initDiver(Diver *diver, int i) {
 	diver->y = top + (i * line_y) + (line_y / 2);
 	diver->foe = rand()%2; /*0 para mergulhador e 1 para torpedo*/
 	if(diver->foe){
-		diver->vel = 0.5 + (rand() / (float)RAND_MAX) * 1.5; }
+		diver->vel = 1.5 + (rand() / (float)RAND_MAX) * 3.5; }
 	else{
 		diver->vel = 0.75;
 	}
@@ -234,9 +277,10 @@ void initDiver(Diver *diver, int i) {
  * As dimensoes sao definidas pelas constantes SUB_WIDTH e SUB_HEIGHT.
  */
 void drawSub(Sub sub) {
-
-	al_draw_filled_rounded_rectangle(sub.x, sub.y, sub.x+SUB_WIDTH, sub.y+SUB_HEIGHT, SUB_WIDTH/3, SUB_HEIGHT/3, sub.color);
-
+	if(sub.right)
+	al_draw_bitmap(sub_img, sub.x, sub.y, 0);
+	else
+	al_draw_bitmap(sub_img, sub.x, sub.y, ALLEGRO_FLIP_HORIZONTAL);
 }
 
 
@@ -290,10 +334,19 @@ void updateSub(Sub *s) {
  */
 void drawDiver(Diver diver) {
 	if(!diver.foe){
-	al_draw_filled_circle(diver.x, diver.y, 10, diver.color); }
+		if(diver.dir_x == -1){
+		al_draw_bitmap(mergulhador, diver.x, diver.y, 0);}
+	else if(diver.dir_x == 1){
+		al_draw_bitmap(mergulhador, diver.x, diver.y, ALLEGRO_FLIP_HORIZONTAL);
+	}
+	 }
 	else{
-	al_draw_filled_rounded_rectangle(diver.x, diver.y, diver.x+DIVER_WIDTH, diver.y+DIVER_HEIGHT, DIVER_WIDTH/3, DIVER_HEIGHT/3, diver.color);
-
+		if(diver.dir_x == -1){
+	al_draw_bitmap(torpedo, diver.x, diver.y, 0);}
+	else{
+		al_draw_bitmap(torpedo, diver.x, diver.y, ALLEGRO_FLIP_HORIZONTAL);
+	}
+	
 	}
 
 }
@@ -312,7 +365,7 @@ void respawnDiver(Diver *diver){
 	diver->foe = rand()%2;
 	diver->color = !diver->foe ? al_map_rgb(255,255,255) : al_map_rgb(255,0,0);
 	if(diver->foe){
-		diver->vel = 1.0 + (rand() / (float)RAND_MAX) * 2.0; }
+		diver->vel = 1.5 + (rand() / (float)RAND_MAX) * 3.5; }
 	else{
 		diver->vel = 0.75;
 	}
@@ -343,16 +396,16 @@ void updateDiver(Diver *diver) {
 
 int verifyCollision(Sub s, Diver d){
 	if(!d.foe){
-	if(d.x - 10 >= s.x + SUB_WIDTH){
+	if(d.x  >= s.x + SUB_WIDTH){
 		return 0;
 	}
-	if(d.x + 10 <= s.x){
+	if(d.x + 20 <= s.x){
 		return 0;
 	}
-	if(d.y + 10 <= s.y){
+	if(d.y + 20 <= s.y){
 		return 0;
 	}
-	if(d.y - 10 >= s.y + SUB_HEIGHT){
+	if(d.y >= s.y + SUB_HEIGHT){
 		return 0;
 	}
 
@@ -389,10 +442,89 @@ void Collision(Sub s, Diver *d, int *playing){
 		}
 
 	}
-
-
-
 }
+
+	void initShot(Shot *t, Sub s){
+		if(t->ativo == 1){
+		if(s.right == 1){
+			t->x = s.x + SUB_WIDTH;
+			t->dir_x = 1;
+		}
+		else{
+			t->x = s.x;
+			t->dir_x = -1;
+		}
+		t->y = s.y + SUB_HEIGHT/2;
+		t->vel = 7.0;
+		t->color = al_map_rgb(250,0,0);
+	}
+	}
+
+	int verifyCollisionShot(Shot t, Diver d){
+
+		if(d.foe){
+			if(t.x >= d.x + DIVER_WIDTH){
+				return 0;
+			}
+			if(t.x + SHOT_WIDTH <= d.x){
+				return 0;
+			}
+			if(t.y >= d.y + DIVER_HEIGHT){
+				return 0;
+			}
+			if(t.y + SHOT_HEIGHT <= d.y){
+				return 0;
+			}
+			return 1;
+		}
+
+		return 0;
+
+	}
+	void CollisionShot(Shot *t, Diver *d){
+		for(int i = 0; i < NUM_DIVERS; i++){
+			if(verifyCollisionShot(*t, d[i])){
+				ex.x = d[i].x;
+				ex.y = d[i].y;
+				respawnDiver(&d[i]);
+				ex.ativo = 1;
+				ex.tempo = al_get_time();
+				t->ativo = 0;
+				SCORE++;
+			
+				break;
+
+			}
+	}
+	}
+
+
+
+	void updateShot(Shot *t, Diver *d){
+		if(t->ativo){
+		t->x += t->dir_x * t->vel;
+		CollisionShot(t, d);
+
+		if(t->x > SCREEN_W || t->x < 0){
+			t->ativo = 0;
+		}
+	}
+
+	} 
+
+	void drawShot(Shot t){
+		if(t.ativo)
+		al_draw_filled_rounded_rectangle(t.x, t.y, t.x + SHOT_WIDTH, t.y + SHOT_HEIGHT, SHOT_WIDTH/3, SHOT_HEIGHT/3, t.color);
+	}
+
+
+
+
+
+
+
+
+
 
  
 /**
@@ -504,7 +636,7 @@ int main(int argc, char **argv){
 	for(i = 0; i<NUM_DIVERS; i++){
 	initDiver(&diver[i], i);
 	}
-
+	Shot shot;
 
 	// Inicia a emissao de eventos periodicos pelo temporizador.
 	al_start_timer(timer);
@@ -527,6 +659,7 @@ int main(int argc, char **argv){
 
 			oxigenio(&sub, &playing);
 			Collision(sub, diver, &playing);
+			updateShot(&shot, diver);
 
 
 
@@ -534,6 +667,17 @@ int main(int argc, char **argv){
 			drawSub(sub);
 			for(i = 0; i<NUM_DIVERS; i++){
 			drawDiver(diver[i]);}
+			drawShot(shot);
+			if(ex.ativo){
+				if(al_get_time() - ex.tempo < 0.5){
+					al_draw_bitmap(explossion, ex.x, ex.y, 0);
+				}else{
+					ex.ativo = 0;
+				}
+
+
+
+			}
 
 
 			// Apresenta na janela o quadro que acabou de ser desenhado.
@@ -559,11 +703,19 @@ int main(int argc, char **argv){
 
 				case ALLEGRO_KEY_A:
 					sub.dir_x--;
+					sub.right = 0;
 				break;
 
 				case ALLEGRO_KEY_D:
 					sub.dir_x++;
+					sub.right = 1;
 				break;	
+
+				case ALLEGRO_KEY_R:
+					if(!shot.ativo){
+					shot.ativo = 1;
+					initShot(&shot, sub);}
+				
 			}
 		}			
 
@@ -629,11 +781,18 @@ int main(int argc, char **argv){
 		sprintf(my_text, "Record: %d", record);
 	    al_draw_text(size_32, al_map_rgb(200, 0, 30), SCREEN_W/3, SCREEN_H/2 + 50, 0, my_text);
 	}
+	sprintf(my_text, "GAME OVER");
+	al_draw_text(size_64, al_map_rgb(200, 0, 0), SCREEN_W/4, SCREEN_H/4, 0, my_text);
+
 	// Apresenta a tela final na janela.
 	al_flip_display();	
     al_rest(3);	
 	
- 
+	al_destroy_bitmap(background);
+	al_destroy_bitmap(mergulhador);
+	al_destroy_bitmap(sub_img);
+	al_destroy_bitmap(torpedo);
+	al_destroy_bitmap(explossion);
 	al_destroy_timer(timer);
 	al_destroy_display(display);
 	al_destroy_event_queue(event_queue);
